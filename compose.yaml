@@ -1,42 +1,32 @@
 services:
-
-  db:
-    image: postgres:16-alpine
-    container_name: lab01-db
-    environment:
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_USER: postgres
-      POSTGRES_DB: postgres
-    volumes:
-      - db-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-    networks:
-      - lab01-net
-
   app:
-    build: .
-    container_name: lab01-app
-    environment:
-      DB_HOST: db
-      DB_PORT: 5432
-      DB_NAME: postgres
-      DB_USER: postgres
-      DB_PASSWORD: postgres
+    image: hello-metrics:v1
+    container_name: lab02-app
     ports:
       - "5000:5000"
-    depends_on:
-      db:
-        condition: service_healthy
     networks:
-      - lab01-net
+      - monitoring
 
-volumes:
-  db-data:
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    container_name: lab02-prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090"
+    networks:
+      - monitoring
+
+  grafana:
+    image: grafana/grafana:10.4.0
+    container_name: lab02-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    networks:
+      - monitoring
 
 networks:
-  lab01-net:
-    external: true
+  monitoring:
+    driver: bridge

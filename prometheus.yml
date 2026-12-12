@@ -1,0 +1,7 @@
+global:
+  scrape_interval: 5s # Go check the app every 5 seconds
+
+scrape_configs:
+  - job_name: 'flask-app'
+    static_configs:
+      - targets: ['app:5000'] # "app" is the name of our service in docker-compose

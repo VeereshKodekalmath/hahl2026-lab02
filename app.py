@@ -1,42 +1,44 @@
-from flask import Flask, jsonify
+from flask import Flask
 import signal
 import sys
-import os
-import psycopg2
+from prometheus_client import make_wsgi_app, Counter, Histogram
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
+import time
 
 app = Flask(__name__)
 
-# Read DB connection info from environment variables.
-# These will be set when we run the container.
-DB_HOST = os.environ.get("DB_HOST", "db")
-DB_PORT = os.environ.get("DB_PORT", "5432")
-DB_NAME = os.environ.get("DB_NAME", "postgres")
-DB_USER = os.environ.get("DB_USER", "postgres")
-DB_PASSWORD = os.environ.get("DB_PASSWORD", "postgres")
+# --- PROMETHEUS METRICS DEFINITIONS ---
+# 1. Counter: Total number of requests
+REQUEST_COUNT = Counter('http_requests_total', 'Total HTTP Requests', ['method', 'endpoint', 'http_status'])
 
+# 2. Histogram: Latency of requests (in seconds)
+REQUEST_LATENCY = Histogram('http_request_duration_seconds', 'HTTP Request Latency', ['method', 'endpoint'])
+
+# 3. Gauge: Average response time (we will use a simple counter for sum and count)
+# Actually, Prometheus handles averages natively using sum/count in Grafana, but we can track it explicitly if we want.
 
 @app.route("/api/v1/hello")
 def hello():
-    return "hello v3\n"
+    start_time = time.time()
+    
+    # Respond with hello
+    response_text = "hello v3\n"
+    
+    # Record metrics
+    REQUEST_COUNT.labels(method='GET', endpoint='/api/v1/hello', http_status=200).inc()
+    REQUEST_LATENCY.labels(method='GET', endpoint='/api/v1/hello').observe(time.time() - start_time)
+    
+    return response_text
 
+# A dummy endpoint just to have another 200 OK
+@app.route("/api/v1/status")
+def status():
+    return "OK\n"
 
-@app.route("/health")
-def health():
-    """Health check: try a trivial query against Postgres."""
-    try:
-        conn = psycopg2.connect(
-            host=DB_HOST, port=DB_PORT, dbname=DB_NAME,
-            user=DB_USER, password=DB_PASSWORD, connect_timeout=2,
-        )
-        cur = conn.cursor()
-        cur.execute("SELECT 1")
-        cur.fetchone()
-        cur.close()
-        conn.close()
-        return jsonify(status="healthy"), 200
-    except Exception as e:
-        return jsonify(status="unhealthy", error=str(e)), 503
-
+# Add prometheus WSGI middleware to serve /metrics automatically
+app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {
+    '/metrics': make_wsgi_app()
+})
 
 def handle_sigterm(signum, frame):
     print("SIGTERM received, shutting down gracefully...", flush=True)
